@@ -6,6 +6,7 @@
 <title>TraDEX— Virtual Trading Platform</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Mono:wght@400;500;600&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
+<link href="">
 <style>
 :root{
   --bg:#04040a;--surf:#0a0a12;--card:#0e0e18;--card2:#14141e;
@@ -326,8 +327,21 @@ canvas{display:block;}
 }
 .ll-item { display:flex;align-items:center;gap:5px;font-family:'DM Mono',monospace;font-weight:600; }
 .ll-dot { width:10px;height:3px;border-radius:2px; }
+
+#hub{display:none;position:fixed;inset:0;z-index:150;background:var(--bg);overflow-y:auto;padding:20px}
+#hub.open{display:block}
+.hw{max-width:900px;margin:0 auto}
+.hh{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px;align-items:center}
+.hh .x{margin-left:auto}
+.hs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:16px}
+.hc{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:14px;margin-bottom:10px}
+.hs .hc{margin:0}.hc small{color:var(--muted2);display:block;line-height:1.6}
+.hc b{font-family:'DM Mono',monospace}.hc p{margin:8px 0;font-size:.86rem;line-height:1.6}
+.ht{overflow-x:auto}.ht table{width:100%;border-collapse:collapse;font-size:.82rem;white-space:nowrap}
+.ht th,.ht td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--border)}.ht th{color:var(--muted2);font-weight:500}
+.hc .ftab{margin:4px 6px 0 0}
+@media(max-width:700px){.app-nav .search-box,.live-pill,#vgBtn,#vhBtn{display:none}}
 </style>
-</head>
 <body>
 <div class="toast" id="toast"></div>
 <div class="notif" id="notif"></div>
@@ -472,6 +486,7 @@ canvas{display:block;}
     <div class="nav-r">
       <button class="view-btn on" id="vgBtn" onclick="setView('grid',this)">Grid</button>
       <button class="view-btn" id="vhBtn" onclick="setView('heatmap',this)">Heatmap</button>
+      <button class="view-btn" onclick="openHub('p')">My hub</button>
       <div class="wallet-chip" onclick="openWallet()"><span>💰</span><span class="wamt" id="walletAmt">₹1,00,000</span></div>
       <div class="avatar" id="appAvatar" onclick="openWallet()">?</div>
     </div>
@@ -540,6 +555,8 @@ canvas{display:block;}
       <div style="font-family:'Syne',sans-serif;font-size:1.4rem;font-weight:800;" id="spSym">TCS</div>
     </div>
     <div style="margin-left:auto;display:flex;align-items:center;gap:14px">
+      <button class="view-btn" id="starBtn" onclick="toggleWL(event,activeStock.s)">☆ Watch</button>
+      <button class="view-btn" onclick="openHub('p')">My hub</button>
       <div class="wallet-chip" onclick="openWallet()"><span>💰</span><span class="wamt" id="spWallet">₹1,00,000</span></div>
       <div class="avatar" id="spAvatar">?</div>
     </div>
@@ -615,6 +632,8 @@ canvas{display:block;}
   </div>
 </div>
  
+<div id="hub" role="dialog" aria-label="My trading hub"><div class="hw">
+<div class="hh" id="hubTabs"></div><div id="hubBody"></div></div></div>
 <script>
 /* ═══════════════════════════════════════════════════════════
    GENERATE 10,000 NSE/BSE STOCKS PROGRAMMATICALLY
@@ -1717,6 +1736,106 @@ function showNotif(msg, type = 'buy') {
   clearTimeout(notifTimer); notifTimer = setTimeout(() => n.classList.remove('show'), 3500);
 }
  
+
+/* ═══ HUB: portfolio, watchlist, history, challenges ═══ */
+const START=100000, TABS={p:'Portfolio',w:'Watchlist',h:'History',c:'Challenges'};
+let hubTab='p';
+const find=sym=>DB.find(x=>x.s===sym);
+const rs=n=>'₹'+n.toLocaleString('en-IN',{maximumFractionDigits:2,minimumFractionDigits:2});
+const signed=n=>`<span class="${n>=0?'up':'dn'}">${n>=0?'+':'-'}${rs(Math.abs(n))}</span>`;
+const table=(head,rows,empty)=>rows.length?`<div class="hc ht"><table><tr>${head.map(h=>`<th>${h}</th>`).join('')}</tr>${rows.join('')}</table></div>`:`<div class="hc">${empty}</div>`;
+const stat=(l,v)=>`<div class="hc"><small>${l}</small><b>${v}</b></div>`;
+const btn=(label,fn)=>`<button class="ftab" onclick="${fn}">${label}</button>`;
+
+function holdings(){
+  return Object.entries(wallet.portfolio).map(([sym,h])=>{
+    const s=find(sym), price=s?s.p:h.avgPrice, value=price*h.qty, cost=h.avgPrice*h.qty;
+    return {sym,sec:s?s.sec:'',qty:h.qty,avg:h.avgPrice,price,value,cost,pnl:value-cost};
+  });
+}
+function openHub(tab){hubTab=tab||hubTab;document.getElementById('hub').classList.add('open');renderHub();}
+function closeHub(){document.getElementById('hub').classList.remove('open');}
+function hubTrade(sym){closeHub();showStock(sym);}
+function hubUnwatch(sym){toggleWL({stopPropagation(){}},sym);renderHub();}
+
+const views={
+  p(){
+    const h=holdings(), value=h.reduce((a,x)=>a+x.value,0), open=h.reduce((a,x)=>a+x.pnl,0);
+    const booked=wallet.txns.reduce((a,t)=>a+(t.pnl||0),0), net=wallet.balance+value;
+    return `<div class="hs">${stat('Net worth',rs(net))}${stat('Cash',rs(wallet.balance))}${stat('Total profit or loss',signed(net-START)+` (${((net-START)/START*100).toFixed(2)}%)`)}${stat('Booked (sold shares)',signed(booked))}${stat('Open (shares held)',signed(open))}</div>`+
+    table(['Stock','Qty','Avg buy','Price','Value','Weight','Profit or loss',''],h.map(x=>`<tr><td>${x.sym}</td><td>${x.qty}</td><td>${rs(x.avg)}</td><td>${rs(x.price)}</td><td>${rs(x.value)}</td><td>${(x.value/net*100).toFixed(1)}%</td><td>${signed(x.pnl)} (${(x.pnl/x.cost*100).toFixed(2)}%)</td><td>${btn('Trade',`hubTrade('${x.sym}')`)}</td></tr>`),'No holdings yet. Open a stock and buy your first share.');
+  },
+  w(){
+    return table(['Stock','Sector','Price','Change',''],watchlist.map(find).filter(Boolean).map(s=>`<tr><td>${s.s}</td><td>${s.sec}</td><td>${rs(s.p)}</td><td class="${s.chg>=0?'up':'dn'}">${s.chg}%</td><td>${btn('Trade',`hubTrade('${s.s}')`)} ${btn('Remove',`hubUnwatch('${s.s}')`)}</td></tr>`),'Your watchlist is empty. Tap the star on a stock to add it.');
+  },
+  h(){
+    return table(['Date and time','Type','Stock','Qty','Price','Amount','Booked P&L'],[...wallet.txns].reverse().map(t=>`<tr><td>${new Date(t.time).toLocaleString('en-IN')}</td><td class="${t.type==='BUY'?'up':'dn'}">${t.type}</td><td>${t.sym}</td><td>${t.qty}</td><td>${rs(t.price)}</td><td>${rs(t.qty*t.price)}</td><td>${t.pnl===undefined?'—':signed(t.pnl)}</td></tr>`),'No trades yet.');
+  },
+  c(){
+    const done=CHALLENGES.filter((c,i)=>wallet.done?.[i]).length;
+    return `<div class="hc"><b>${done} of ${CHALLENGES.length} complete · ${done*100} XP</b></div>`+CHALLENGES.map((c,i)=>{
+      const task=wallet.task?.[i], quiz=wallet.quiz?.[i];
+      return `<div class="hc"><div class="sec-ttl2">${wallet.done?.[i]?'🏅 ':''}${c.title}</div><p>${c.lesson}</p><p>${task?'✅':'⬜'} Task: ${c.task}</p><p>${quiz?'✅':'⬜'} Question: ${c.q}</p>${quiz?'':c.a.map((a,j)=>btn(a,`answer(${i},${j})`)).join('')}</div>`;
+    }).join('');
+  }
+};
+const sold=f=>wallet.txns.some(t=>t.type==='SELL'&&f(t));
+const C=(title,lesson,task,test,q,a,right)=>({title,lesson,task,test,q,a,right});
+const CHALLENGES=[
+ C('First trade','A market order buys at the current price.','Buy any stock.',()=>wallet.txns.length>0,'What price does a market order get?',['Yesterday’s close','The current market price','A price you choose'],1),
+ C('Watch before you buy','A watchlist lets you study price moves before risking money.','Add 3 stocks to your watchlist.',()=>watchlist.length>=3,'Does adding to a watchlist spend money?',['Yes','No'],1),
+ C('Diversify','Spreading money across sectors softens the blow when one falls.','Hold stocks from 3 different sectors.',()=>new Set(holdings().map(x=>x.sec)).size>=3,'Which is more diversified?',['3 bank stocks','1 bank, 1 pharma, 1 IT stock'],1),
+ C('Size your risk','Limiting each position limits how much one mistake costs.','Hold 5 or more stocks, none above 25% of net worth.',()=>{const h=holdings(),net=wallet.balance+h.reduce((a,x)=>a+x.value,0);return h.length>=5&&h.every(x=>x.value<=net*.25);},'Half your money is in a stock that falls 20%. Your total falls by?',['10%','20%','50%'],0),
+ C('Book a profit','A gain is only booked once you sell.','Sell a stock for more than you paid.',()=>sold(t=>t.pnl>0),'Buy 10 at ₹200 and sell at ₹230. Profit?',['₹30','₹230','₹300'],2),
+ C('Cut a loss','Deciding your exit early stops a small loss growing.','Sell a stock at a loss.',()=>sold(t=>t.pnl<0),'A stock falls 50%. What rise gets it back?',['50%','100%','150%'],1),
+];
+function checkChallenges(){
+  wallet.task=wallet.task||{};wallet.quiz=wallet.quiz||{};wallet.done=wallet.done||{};
+  CHALLENGES.forEach((c,i)=>{
+    if(c.test())wallet.task[i]=true;
+    if(wallet.task[i]&&wallet.quiz[i]&&!wallet.done[i]){wallet.done[i]=true;showToast(`🏅 Challenge complete: ${c.title} (+100 XP)`);}
+  });
+  saveWallet();
+}
+function answer(i,j){
+  checkChallenges();
+  if(j!==CHALLENGES[i].right){showToast('Not quite. Read the lesson and try again.');return;}
+  wallet.quiz[i]=true;checkChallenges();renderHub();
+}
+function renderHub(){
+  checkChallenges();
+  document.getElementById('hubTabs').innerHTML=Object.entries(TABS).map(([k,v])=>`<button class="ftab${k===hubTab?' on':''}" onclick="openHub('${k}')">${v}</button>`).join('')+`<button class="ftab x" onclick="closeHub()">Close</button>`;
+  document.getElementById('hubBody').innerHTML=views[hubTab]();
+}
+
+/* hook into existing actions */
+const baseTrade=executeTrade;
+executeTrade=function(){
+  const q=Number(document.getElementById('tradeQty').value);
+  if(!Number.isInteger(q)||q<1){const m=document.getElementById('tradeMsg');m.textContent='Enter a whole number of shares';m.className='tp-msg err';return;}
+  baseTrade();checkChallenges();savePrices();
+};
+const baseWL=toggleWL;
+toggleWL=function(e,sym){baseWL(e,sym);if(curFilter==='Watchlist')renderFiltered();checkChallenges();starLabel();};
+const baseStock=showStock;
+showStock=function(sym){baseStock(sym);starLabel();};
+function starLabel(){const b=document.getElementById('starBtn');if(b&&activeStock)b.textContent=watchlist.includes(activeStock.s)?'★ Watching':'☆ Watch';}
+
+/* keep prices of held and watched stocks across reloads */
+function savePrices(){
+  const o={};[...Object.keys(wallet.portfolio),...watchlist].forEach(k=>{const s=find(k);if(s)o[k]=[s.p,s.o];});
+  localStorage.setItem('txPx',JSON.stringify(o));
+}
+Object.entries(JSON.parse(localStorage.getItem('txPx')||'{}')).forEach(([k,[p,o]])=>{
+  const s=find(k);if(s)Object.assign(s,{p,o,hist:[o,p],high:Math.max(p,o),low:Math.min(p,o),chg:+((p-o)/o*100).toFixed(2)});
+});
+window.addEventListener('beforeunload',savePrices);
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeHub();});
+setInterval(()=>{
+  const hub=document.getElementById('hub');
+  if(hub.classList.contains('open')&&(hubTab==='p'||hubTab==='w')&&!hub.querySelector('button:hover'))renderHub();
+},2000);
+
 /* ═══ INIT ═══ */
 buildTicker();
 initBgCanvas();
